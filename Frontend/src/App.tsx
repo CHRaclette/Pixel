@@ -1,35 +1,78 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
-import './App.css'
+import { useState, useEffect } from 'react';
+import './App.css';
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.tsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
-  )
+interface ColorData {
+  red: number;
+  green: number;
+  blue: number;
 }
 
-export default App
+interface PixelData {
+  color: ColorData; 
+  statusCode: number;
+  success: boolean;
+  errorMessage?: string;
+}
+
+interface ApiResponse {
+  method: string;
+  pixels: PixelData[];
+}
+
+function App() {
+  const [pixels, setPixels] = useState<PixelData[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchPixels = async () => {
+      try {
+        setLoading(true);
+        const response = await fetch('https://localhost:7234/api/pixel/Pixels-parallel');
+        
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        const data: ApiResponse = await response.json();
+        console.log('Alle Pixels:', data.pixels);  
+        console.log('Erstes Pixel Color:', data.pixels[0].color);  
+        setPixels(data.pixels);
+        setLoading(false);
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : 'Unbekannter Fehler';
+        setError(errorMessage);
+        setLoading(false);
+      }
+    };
+
+    fetchPixels();
+  }, []);
+
+  if (loading) return <div>Lädt Pixel...</div>;
+  if (error) return <div>Fehler: {error}</div>;
+
+  return (
+    <div>
+      <h1>Pixelboard (16x16)</h1>
+      <div className="board-container">
+        {pixels.map((pixel) => { 
+          const red = pixel.color.red ?? 0;
+          const green = pixel.color.green ?? 0;
+          const blue = pixel.color.blue ?? 0;
+          return (
+            <div 
+            className="pixel"
+            style={{ 
+              backgroundColor: `rgb(${red}, ${green}, ${blue})`
+            }}
+          />
+          );
+        })}
+      </div>
+    </div>
+  
+  );
+} 
+
+export default App;
