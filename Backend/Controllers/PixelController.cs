@@ -7,39 +7,106 @@ namespace Backend.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    public class PixelController : ControllerBase
+    public class ColorController : ControllerBase
     {
         private readonly HttpClient _httpClient;
-        private readonly ILogger<PixelController> _logger;
+        private readonly ILogger<ColorController> _logger;
         private readonly string _apiUrl;
         private const int BOARD_SIZE = 16;
 
-        public PixelController(HttpClient httpClient, ILogger<PixelController> logger, IConfiguration configuration)
+        public ColorController(HttpClient httpClient, ILogger<ColorController> logger, IConfiguration configuration)
         {
             _httpClient = httpClient;
             _logger = logger;
             _apiUrl = configuration.GetValue<string>("ApiUrl");
         }
 
-       
-        [HttpGet("Pixels-parallel")]
+   
+        [HttpGet("{x}/{y}")]
+        public async Task<IActionResult> GetColor(int x, int y)
+        {
+            try
+            {
+                var url = $"{_apiUrl}/api/color/{x}/{y}";
+                var response = await _httpClient.GetAsync(url);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    string body = await response.Content.ReadAsStringAsync();
+                    var color = JsonSerializer.Deserialize<Color>(body, new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    });
+
+                    return Ok(color);
+                }
+                else
+                {
+                    return StatusCode((int)response.StatusCode);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"Error getting color: {ex.Message}");
+                return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> SetColor([FromBody] ColorRequest request)
+        {
+            try
+            {
+                var url = $"{_apiUrl}/api/color";
+
+                var jsonContent = JsonSerializer.Serialize(new
+                {
+                    X = request.X,
+                    Y = request.Y,
+                    Team = request.Team
+                });
+
+                var content = new StringContent(jsonContent, System.Text.Encoding.UTF8, "application/json");
+
+                var response = await _httpClient.PostAsync(url, content);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    var responseBody = await response.Content.ReadAsStringAsync();
+                    return Ok(new { success = true, data = responseBody });
+                }
+                else
+                {
+                    var errorBody = await response.Content.ReadAsStringAsync();
+                    _logger.LogError($"POST Error: {response.StatusCode}, {errorBody}");
+                    return StatusCode((int)response.StatusCode, new { success = false, error = errorBody });
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"Exception: {ex.Message}");
+                return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+            
+
+
+
+
+        [HttpGet]
         public async Task<IActionResult> GetAllPixelsParallel()
         {
-
             var tasks = new List<Task<PixelData>>();
 
             for (int y = 0; y < BOARD_SIZE; y++)
             {
                 for (int x = 0; x < BOARD_SIZE; x++)
                 {
-                    tasks.Add(FetchPixelWithRetry(y, x));
+                    tasks.Add(FetchPixelWithRetry(x, y));
                 }
             }
             var pixels = await Task.WhenAll(tasks);
-            foreach (var pixel in pixels)
-            {
-                Console.WriteLine($"{pixel.Color.Red},{pixel.Color.Green},{pixel.Color.Blue}");
-            }
 
             return Ok(new
             {
@@ -56,7 +123,7 @@ namespace Backend.Controllers
             {
                 try
                 {
-                    var url = $"{_apiUrl}/api/color/{x}/{y}";
+                    var url = $"{_apiUrl}/api/color/{x}/{y}";  
                     var response = await _httpClient.GetAsync(url);
 
                     if (response.IsSuccessStatusCode)
@@ -127,6 +194,7 @@ namespace Backend.Controllers
                     };
                 }
             }
+
             return new PixelData
             {
                 X = x,

@@ -1,14 +1,12 @@
 import { useState, useEffect } from 'react';
 import './App.css';
 
-interface ColorData {
-  red: number;
-  green: number;
-  blue: number;
-}
-
 interface PixelData {
-  color: ColorData; 
+  color: {
+    red: number;
+    green: number;
+    blue: number;
+  } 
   statusCode: number;
   success: boolean;
   errorMessage?: string;
@@ -57,14 +55,11 @@ function App() {
       <h1>Pixelboard (16x16)</h1>
       <div className="board-container">
         {pixels.map((pixel) => { 
-          const red = pixel.color.red ?? 0;
-          const green = pixel.color.green ?? 0;
-          const blue = pixel.color.blue ?? 0;
           return (
             <div 
             className="pixel"
             style={{ 
-              backgroundColor: `rgb(${red}, ${green}, ${blue})`
+              backgroundColor: `rgb(${pixel.color.red}, ${pixel.color.green}, ${pixel.color.blue})`
             }}
           />
           );
