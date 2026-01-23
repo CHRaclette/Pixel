@@ -103,7 +103,7 @@ namespace Backend.Controllers
             {
                 for (int x = 0; x < BOARD_SIZE; x++)
                 {
-                    tasks.Add(FetchPixelWithRetry(x, y));
+                    tasks.Add(FetchPixelWithRetry(y, x));
                 }
             }
             var pixels = await Task.WhenAll(tasks);

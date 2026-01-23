@@ -26,7 +26,7 @@ function App() {
     const fetchPixels = async () => {
       try {
         setLoading(true);
-        const response = await fetch('https://localhost:7234/api/pixel/Pixels-parallel');
+        const response = await fetch('https://localhost:7234/api/color');
         
         if (!response.ok) {
           throw new Error(`HTTP error! status: ${response.status}`);
