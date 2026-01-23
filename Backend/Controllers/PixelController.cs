@@ -1,5 +1,5 @@
-﻿
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using PixelClients.Model;
 using System.Text.Json;
 
@@ -11,17 +11,52 @@ namespace Backend.Controllers
     {
         private readonly HttpClient _httpClient;
         private readonly ILogger<PixelController> _logger;
+        private readonly string _apiUrl;
         private const int BOARD_SIZE = 16;
 
-        public PixelController(HttpClient httpClient, ILogger<PixelController> logger)
+        public PixelController(HttpClient httpClient, ILogger<PixelController> logger, IConfiguration configuration)
         {
             _httpClient = httpClient;
             _logger = logger;
+            _apiUrl = configuration.GetValue<string>("ApiUrl");
         }
+
+
+        [HttpGet("test-image")]
+        public IActionResult TestImage()
+        {
+            Response.ContentType = "image/png";
+            byte[] imageBytes = System.IO.File.ReadAllBytes("./Image/1348520.png");
+            return File(imageBytes, "image/png");
+            
+        }
+
+        [HttpGet("test-video")]
+        public IActionResult TestVideo()
+        {
+            byte[] videoBytes = System.IO.File.ReadAllBytes("./Video/Test.mp4");
+            Response.Headers.Add("X-Video-Duration", "30");
+            Response.Headers.Add("Accept-Ranges", "bytes"); 
+
+            return File(videoBytes, "video/mp4");
+        }
+
+        [HttpGet("test-cookies")]
+        public IActionResult TestCookies()
+        {
+
+            Response.Cookies.Append("Cookies", "Bosg-Buff-pls");
+
+            return Ok(new { message = "Cookies gesetzt" });
+        }
+
+
+
 
         [HttpGet("Pixels-parallel")]
         public async Task<IActionResult> GetAllPixelsParallel()
         {
+
             var tasks = new List<Task<PixelData>>();
 
             for (int y = 0; y < BOARD_SIZE; y++)
@@ -31,8 +66,11 @@ namespace Backend.Controllers
                     tasks.Add(FetchPixelWithRetry(y, x));
                 }
             }
-
             var pixels = await Task.WhenAll(tasks);
+            foreach (var pixel in pixels)
+            {
+                Console.WriteLine($"{pixel.Color.Red},{pixel.Color.Green},{pixel.Color.Blue}");
+            }
 
             return Ok(new
             {
@@ -49,17 +87,16 @@ namespace Backend.Controllers
             {
                 try
                 {
-                    var url = $"https://edu.jakobmeier.ch/api/color/{x}/{y}";
+                    var url = $"{_apiUrl}/api/color/{x}/{y}";
                     var response = await _httpClient.GetAsync(url);
 
                     if (response.IsSuccessStatusCode)
                     {
                         string body = await response.Content.ReadAsStringAsync();
 
-                    
                         var colorObj = JsonSerializer.Deserialize<Color>(body, new JsonSerializerOptions
                         {
-                            PropertyNameCaseInsensitive = true  
+                            PropertyNameCaseInsensitive = true
                         });
 
                         _logger.LogInformation($"Pixel ({x},{y}): Status {response.StatusCode}");
@@ -93,7 +130,7 @@ namespace Backend.Controllers
                         {
                             X = x,
                             Y = y,
-                            Color = new Color { Red = 255, Green = 0, Blue = 255 }, 
+                            Color = new Color { Red = 255, Green = 0, Blue = 255 },
                             StatusCode = (int)response.StatusCode,
                             ErrorMessage = $"Status: {response.StatusCode}, Body: {errorBody}",
                             Success = false
