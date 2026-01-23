@@ -117,6 +117,8 @@ namespace Backend.Controllers
         {
             try
             {
+                _logger.LogInformation($"Setting pixel ({request.X}|{request.Y}) for team {request.Team}");
+
                 var url = $"{_apiUrl}/api/color";
 
                 var jsonContent = JsonSerializer.Serialize(new
@@ -133,19 +135,36 @@ namespace Backend.Controllers
                 if (response.IsSuccessStatusCode)
                 {
                     var responseBody = await response.Content.ReadAsStringAsync();
-                    return Ok(new { success = true, data = responseBody });
+                    _logger.LogInformation($"Successfully set pixel ({request.X}|{request.Y}) for team {request.Team}");
+
+                    return Ok(new
+                    {
+                        success = true,
+                        message = $"Pixel ({request.X}|{request.Y}) wurde für Team {request.Team} gesetzt",
+                        data = responseBody
+                    });
                 }
                 else
                 {
                     var errorBody = await response.Content.ReadAsStringAsync();
                     _logger.LogError($"POST Error: {response.StatusCode}, {errorBody}");
-                    return StatusCode((int)response.StatusCode, new { success = false, error = errorBody });
+                    return StatusCode((int)response.StatusCode, new
+                    {
+                        success = false,
+                        error = errorBody,
+                        message = $"Fehler beim Setzen des Pixels: {response.StatusCode}"
+                    });
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogError($"Exception: {ex.Message}");
-                return StatusCode(500, new { error = ex.Message });
+                _logger.LogError($"Exception in SetColor: {ex.Message}");
+                return StatusCode(500, new
+                {
+                    success = false,
+                    error = ex.Message,
+                    message = "Interner Server-Fehler"
+                });
             }
         }
 
@@ -167,6 +186,75 @@ namespace Backend.Controllers
             catch (Exception ex)
             {
                 return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+        [HttpGet("test-remote")]
+        public async Task<IActionResult> TestRemoteAPI()
+        {
+            try
+            {
+                var remoteUrl = "https://edu.jakobmeier.ch/api/color/0/0";
+
+                _logger.LogInformation($"Testing remote API: {remoteUrl}");
+
+                var response = await _httpClient.GetAsync(remoteUrl);
+                var body = await response.Content.ReadAsStringAsync();
+
+                return Ok(new
+                {
+                    success = response.IsSuccessStatusCode,
+                    statusCode = (int)response.StatusCode,
+                    url = remoteUrl,
+                    response = body,
+                    headers = response.Headers.ToString()
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+        [HttpPost("set-remote")]
+        public async Task<IActionResult> SetRemotePixel([FromBody] ColorRequest request)
+        {
+            try
+            {
+                var remoteUrl = "https://edu.jakobmeier.ch/api/color";
+
+                _logger.LogInformation($"Setting remote pixel ({request.X}|{request.Y}) for team {request.Team}");
+
+                var jsonContent = JsonSerializer.Serialize(new
+                {
+                    X = request.X,
+                    Y = request.Y,
+                    Team = request.Team
+                });
+
+                var content = new StringContent(jsonContent, System.Text.Encoding.UTF8, "application/json");
+                var response = await _httpClient.PostAsync(remoteUrl, content);
+                var responseBody = await response.Content.ReadAsStringAsync();
+
+                return Ok(new
+                {
+                    success = response.IsSuccessStatusCode,
+                    statusCode = (int)response.StatusCode,
+                    url = remoteUrl,
+                    request = new { request.X, request.Y, request.Team },
+                    response = responseBody,
+                    message = response.IsSuccessStatusCode
+                        ? "Remote Pixel erfolgreich gesetzt"
+                        : "Fehler beim Setzen des Remote Pixels"
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    success = false,
+                    error = ex.Message
+                });
             }
         }
 
@@ -250,96 +338,6 @@ namespace Backend.Controllers
                     Success = false
                 };
             }
-        }
-
-        private async Task<PixelData> FetchPixelWithRetry(int x, int y)
-        {
-            int maxRetries = 3;
-
-            for (int attempt = 0; attempt < maxRetries; attempt++)
-            {
-                try
-                {
-                    var url = $"{_apiUrl}/api/color/{x}/{y}";
-                    var response = await _httpClient.GetAsync(url);
-
-                    if (response.IsSuccessStatusCode)
-                    {
-                        string body = await response.Content.ReadAsStringAsync();
-
-                        var colorObj = JsonSerializer.Deserialize<Color>(body, new JsonSerializerOptions
-                        {
-                            PropertyNameCaseInsensitive = true
-                        });
-
-                        _logger.LogInformation($"Pixel ({x},{y}): Status {response.StatusCode}");
-
-                        return new PixelData
-                        {
-                            X = x,
-                            Y = y,
-                            Color = colorObj ?? new Color { Red = 255, Green = 0, Blue = 255 },
-                            StatusCode = (int)response.StatusCode,
-                            Success = true
-                        };
-                    }
-                    else
-                    {
-                        string errorBody = await response.Content.ReadAsStringAsync();
-                        _logger.LogWarning($"Pixel ({x},{y}): Status {response.StatusCode}, Body: {errorBody}, Versuch {attempt + 1}/{maxRetries}");
-
-                        if ((int)response.StatusCode == 429 || (int)response.StatusCode >= 500)
-                        {
-                            if (attempt < maxRetries - 1)
-                            {
-                                await Task.Delay(1000 * (attempt + 1));
-                                continue;
-                            }
-                        }
-
-                        _logger.LogError($"Pixel ({x},{y}): Dauerhafter Fehler - Status {response.StatusCode}, Body: {errorBody}");
-
-                        return new PixelData
-                        {
-                            X = x,
-                            Y = y,
-                            Color = new Color { Red = 255, Green = 0, Blue = 255 },
-                            StatusCode = (int)response.StatusCode,
-                            ErrorMessage = $"Status: {response.StatusCode}, Body: {errorBody}",
-                            Success = false
-                        };
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError($"Pixel ({x},{y}): Exception - {ex.Message}, Versuch {attempt + 1}/{maxRetries}");
-
-                    if (attempt < maxRetries - 1)
-                    {
-                        await Task.Delay(1000 * (attempt + 1));
-                        continue;
-                    }
-
-                    return new PixelData
-                    {
-                        X = x,
-                        Y = y,
-                        Color = new Color { Red = 255, Green = 0, Blue = 255 },
-                        StatusCode = 0,
-                        ErrorMessage = ex.Message,
-                        Success = false
-                    };
-                }
-            }
-
-            return new PixelData
-            {
-                X = x,
-                Y = y,
-                Color = new Color { Red = 255, Green = 0, Blue = 255 },
-                StatusCode = 0,
-                Success = false
-            };
         }
     }
 }
